@@ -101,10 +101,11 @@ def search_track(sp, artist, track):
 if __name__ == "__main__":
     # credentials come from the environment: SPOTIPY_CLIENT_ID,
     # SPOTIPY_CLIENT_SECRET, SPOTIPY_REDIRECT_URI (http://www.kexp.org in your
-    # Spotify dashboard app). The token is cached as .cache-dzolotusky.
-    token = sputil.prompt_for_user_token(username='dzolotusky',
-                                         scope='playlist-modify-public')
+    # Spotify dashboard app). The token is cached as .cache-<SPOTIFY_USERNAME>
+    # if that env var is set, or .cache otherwise.
+    token = sputil.prompt_for_user_token(scope='playlist-modify-public')
     sp = spotipy.Spotify(auth=token)
+    me = sp.current_user()['id']
 
     plays = []
 
@@ -187,9 +188,9 @@ if __name__ == "__main__":
 
     for kexp_playlist in playlists:
         if (len(playlists[kexp_playlist]) > 0):
-            playlist = sp.user_playlist_create('dzolotusky', 'KEXP - ' + kexp_playlist, True)
+            playlist = sp.user_playlist_create(me, 'KEXP - ' + kexp_playlist, True)
             playlists[kexp_playlist].reverse()
-            sp.user_playlist_add_tracks(playlist_id=playlist['id'], user='dzolotusky', tracks=playlists[kexp_playlist])
+            sp.user_playlist_add_tracks(playlist_id=playlist['id'], user=me, tracks=playlists[kexp_playlist])
             print('Created ' + playlist['id'] + ' with ' + str(len(playlists[kexp_playlist])) + ' tracks')
             print("Found " + str(len(playlists[kexp_playlist])) + " tracks for " + kexp_playlist)
         else:
