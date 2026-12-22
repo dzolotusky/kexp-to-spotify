@@ -58,21 +58,63 @@ def no_john_or_cheryl(cur_show):
     return no_john
 
 
+def search_track(sp, artist, track):
+    """Search Spotify for a track. KEXP medley titles can exceed the API's
+    250-char query cap, so when a search 400s, retry with shorter titles
+    (truncated to fit, then just the song name before the medley listing)
+    until one of them finds a match."""
+    try:
+        return sp.search(q='artist:' + artist + ' track:' + track, limit=1)
+    except spotipy.SpotifyException as e:
+        if e.http_status != 400:
+            raise
+        budget = 250 - len('artist:' + artist + ' track:')
+        candidates = []
+        fit = track[:budget]
+        last_space = fit.rfind(' ')
+        if last_space > 0:
+            fit = fit[:last_space]
+        candidates.append(fit)
+        # the real song usually precedes the medley listing, e.g.
+        # "James at 16 (Heavy medley): The Cross/..."
+        markers = [track.find(' ('), track.find(': '), track.find(' /')]
+        positions = [p for p in markers if p > 0]
+        head = track[:min(positions)].strip() if positions else ''
+        if head and head not in candidates:
+            candidates.append(head)
+        result = None
+        for name in candidates:
+            print('  query too long, retrying as: ' + name)
+            try:
+                result = sp.search(q='artist:' + artist + ' track:' + name, limit=1)
+            except spotipy.SpotifyException as retry_error:
+                if retry_error.http_status != 400:
+                    raise
+                continue
+            if result['tracks']['items']:
+                return result
+        if result is None:
+            raise e
+        return result
+
+
 if __name__ == "__main__":
-    token = sputil.prompt_for_user_token("", client_id='',
-                                         client_secret='',
-                                         redirect_uri='http://www.kexp.org', scope='playlist-modify-public')
+    # credentials come from the environment: SPOTIPY_CLIENT_ID,
+    # SPOTIPY_CLIENT_SECRET, SPOTIPY_REDIRECT_URI (http://www.kexp.org in your
+    # Spotify dashboard app). The token is cached as .cache-dzolotusky.
+    token = sputil.prompt_for_user_token(username='dzolotusky',
+                                         scope='playlist-modify-public')
     sp = spotipy.Spotify(auth=token)
 
     plays = []
 
-    month_string = '2020-10-'
+    month_string = '2026-12-'
 
     playlists = {}
 
     visited_plays = []
 
-    for i in range(10, 18):
+    for i in range(5, 20):
         date = month_string + str(i)
         print("reading data for {}".format(date))
         # 21 is UTC for 2 PM in Seattle now (it'll be 22 later when Seattle is 8 behind and not 7)
@@ -122,8 +164,13 @@ if __name__ == "__main__":
                     print("verified that first track isn't John's or Cheryl's")
 
             if (not no_john and play['artist'] and play['track']):
-                query_string = 'artist:' + play['artist']['name'] + ' track:' + play['track']['name']
-                results = sp.search(q=query_string, limit=1)
+                artist_name = play['artist']['name']
+                track_name = play['track']['name']
+                try:
+                    results = search_track(sp, artist_name, track_name)
+                except spotipy.SpotifyException as e:
+                    print('SEARCH FAILED: ' + str(e.http_status) + ': artist:' + artist_name + ' track:' + track_name)
+                    continue
                 if len(results['tracks']['items']) > 0:
                     track = results['tracks']['items'][0]
                     if prev_url == track['uri']:
@@ -133,7 +180,7 @@ if __name__ == "__main__":
                         playlists[cur_show_name].append(track['uri'])
                         prev_url = track['uri']
                 else:
-                    print('FAILED TO FIND TRACK: ' + query_string)
+                    print('FAILED TO FIND TRACK: artist:' + artist_name + ' track:' + track_name)
 
         assert (no_john)
         print("verified that last track isn't John's or Cheryl's")
